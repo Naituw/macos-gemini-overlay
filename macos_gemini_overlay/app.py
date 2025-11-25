@@ -67,7 +67,7 @@ class AppDelegate(NSObject):
         # Create a borderless, floating, resizable window
         self.window = AppWindow.alloc().initWithContentRect_styleMask_backing_defer_(
             NSMakeRect(500, 200, 970, 750),
-            NSBorderlessWindowMask | NSResizableWindowMask,
+            NSWindowStyleMaskBorderless | NSWindowStyleMaskResizable,  # Worked BEFORE Tahoe update
             NSBackingStoreBuffered,
             False
         )
@@ -127,12 +127,15 @@ class AppDelegate(NSObject):
         user_content_controller.addScriptMessageHandler_name_(self, "backgroundColorHandler")
         # Inject JavaScript to monitor background color changes
         script = """
-            function sendBackgroundColor() {
-                var bgColor = window.getComputedStyle(document.body).backgroundColor;
-                window.webkit.messageHandlers.backgroundColorHandler.postMessage(bgColor);
+            function _post(bg){try{const h=window.webkit?.messageHandlers?.backgroundColorHandler;h&&h.postMessage(bg);}catch(e){}}
+            function _getColor(el){if(!el) return null; const c=getComputedStyle(el).backgroundColor; return (!c||c==='rgba(0, 0, 0, 0)'||c==='transparent')?null:c;}
+            function sendBackgroundColor(){
+                const bg=_getColor(document.body)||_getColor(document.documentElement)||'rgb(255,255,255)';
+                _post(bg);
             }
+            document.addEventListener('DOMContentLoaded', sendBackgroundColor);
             window.addEventListener('load', sendBackgroundColor);
-            new MutationObserver(sendBackgroundColor).observe(document.body, { attributes: true, attributeFilter: ['style'] });
+            new MutationObserver(sendBackgroundColor).observe(document.documentElement,{attributes:true,attributeFilter:['style'],subtree:true,childList:true});
         """
         user_script = WKUserScript.alloc().initWithSource_injectionTime_forMainFrameOnly_(script, WKUserScriptInjectionTimeAtDocumentEnd, True)
         user_content_controller.addUserScript_(user_script)
@@ -203,7 +206,7 @@ class AppDelegate(NSObject):
             source = CFMachPortCreateRunLoopSource(None, tap, 0)
             CFRunLoopAddSource(CFRunLoopGetCurrent(), source, kCFRunLoopCommonModes)
             CGEventTapEnable(tap, True)
-            CFRunLoopRun() # Start the run loop
+            # CFRunLoopRun() # Start the run loop (causes HANG as of Tahoe)
         else:
             print("Failed to create event tap. Check Accessibility permissions.")
         # Load the custom launch trigger if the user set it.
@@ -260,10 +263,10 @@ class AppDelegate(NSObject):
     # For capturing key commands while the key window (in focus).
     def keyDown_(self, event):
         modifiers = event.modifierFlags()
-        key_command = modifiers & NSCommandKeyMask
-        key_alt = modifiers & NSAlternateKeyMask
-        key_shift = modifiers & NSShiftKeyMask
-        key_control = modifiers & NSControlKeyMask
+        key_command = modifiers & NSEventModifierFlagCommand
+        key_alt = modifiers & NSEventModifierFlagOption
+        key_shift = modifiers & NSEventModifierFlagShift
+        key_control = modifiers & NSEventModifierFlagControl
         key = event.charactersIgnoringModifiers()
         # Command (NOT alt)
         if (key_command or key_control) and (not key_alt):
